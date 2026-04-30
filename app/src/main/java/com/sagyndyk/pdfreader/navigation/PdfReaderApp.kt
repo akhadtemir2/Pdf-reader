@@ -10,11 +10,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
-import com.sagyndyk.pdfreader.logging.AppLogger
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
 import com.sagyndyk.pdfreader.model.OpenedPdf
 import com.sagyndyk.pdfreader.ui.screens.HomeScreen
 import com.sagyndyk.pdfreader.ui.screens.ReaderScreen
 import com.sagyndyk.pdfreader.ui.screens.SplashScreen
+
+private const val HOME_ROUTE = "home"
+private const val READER_ROUTE = "reader"
 
 @Composable
 fun PdfReaderApp(
@@ -22,50 +27,55 @@ fun PdfReaderApp(
     resolveDisplayName: (Uri) -> String,
     onPdfPicked: (Uri) -> Unit,
 ) {
+    val navController = rememberNavController()
     var showSplash by remember { mutableStateOf(true) }
     var selectedPdf by remember { mutableStateOf(initialOpenedPdf) }
+
+    LaunchedEffect(Unit) {
+        delay(3000)
+        showSplash = false
+    }
+
+    if (showSplash) {
+        SplashScreen()
+        return
+    }
 
     val pickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri != null) {
-            AppLogger.log("Picker", "PDF selected uri=$uri")
             onPdfPicked(uri)
             selectedPdf = OpenedPdf(
                 uri = uri.toString(),
                 title = resolveDisplayName(uri),
             )
-        } else {
-            AppLogger.log("Picker", "PDF picker cancelled")
+            navController.navigate(READER_ROUTE)
         }
     }
 
-    // After splash ends — auto-open file picker if no PDF was passed externally
-    LaunchedEffect(Unit) {
-        delay(3000)
-        showSplash = false
-        if (initialOpenedPdf == null) {
-            pickerLauncher.launch(arrayOf("application/pdf"))
-        }
-    }
-
-    // Handle external PDF intents (e.g. opened from file manager)
     LaunchedEffect(initialOpenedPdf) {
         if (initialOpenedPdf != null) {
             selectedPdf = initialOpenedPdf
+            navController.navigate(READER_ROUTE)
         }
     }
 
-    when {
-        showSplash -> SplashScreen()
+    NavHost(
+        navController = navController,
+        startDestination = HOME_ROUTE,
+    ) {
+        composable(HOME_ROUTE) {
+            HomeScreen(
+                onOpenPdfClick = { pickerLauncher.launch(arrayOf("application/pdf")) },
+            )
+        }
 
-        selectedPdf == null -> HomeScreen(
-            onOpenPdfClick = { pickerLauncher.launch(arrayOf("application/pdf")) },
-        )
-
-        else -> ReaderScreen(
-            openedPdf = selectedPdf,
-            onOpenNewPdf = { pickerLauncher.launch(arrayOf("application/pdf")) },
-        )
+        composable(READER_ROUTE) {
+            ReaderScreen(
+                openedPdf = selectedPdf,
+                onNavigateBack = { navController.popBackStack() },
+            )
+        }
     }
 }
